@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="Rootkit Researchers is an independent community for Linux and Windows internals, reverse engineering, and digital forensics.">
+  <meta property="og:title" content="Rootkit Researchers">
+  <meta property="og:description" content="Independent research community for Cyber Security, Linux and Windows internals, rootkits, malware, reverse engineering, and digital forensics.">
+  <meta property="og:image" content="https://rootkit.zone/assets/og-preview.png">
+  <meta property="og:url" content="https://rootkit.zone/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Rootkit Researchers">
+  <meta name="twitter:image" content="https://rootkit.zone/assets/og-preview.png">
+  <title>Rootkit Researchers</title>
+  <link rel="icon" href="assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body class="wrap">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="index.html"><span aria-hidden="true">[rr]</span> Rootkit Researchers</a>
+    <nav aria-label="Main navigation">
+      <a href="index.html" aria-current="page">Papers</a>
+      <a href="resources.html">Resources</a>
+      <a href="staffers.html">Staffers</a>
+      <a href="partners.html">Partners</a>
+      <a href="about.html">About</a>
+    </nav>
+  </header>
+
+  <main id="main" class="home">
+    <section class="masthead" aria-labelledby="masthead-title">
+      <div class="masthead-brand">
+        <h1 class="visually-hidden" id="masthead-title">Rootkit Researchers</h1>
+        <pre class="ascii-logo" aria-hidden="true">    <span class="ascii-glyph" style="--letter: 0">____</span>   <span class="ascii-glyph" style="--letter: 1">____</span>   <span class="ascii-glyph" style="--letter: 2">____</span>  <span class="ascii-glyph" style="--letter: 3">______</span> <span class="ascii-glyph" style="--letter: 4">__ __</span>  <span class="ascii-glyph" style="--letter: 5">____</span> <span class="ascii-glyph" style="--letter: 6">______</span>
+   <span class="ascii-glyph" style="--letter: 0">/ __<span class="ascii-shadow">.</span>\<span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 1">/ __<span class="ascii-shadow">.</span>\<span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 2">/ __<span class="ascii-shadow">.</span>\</span><span class="ascii-glyph" style="--letter: 3">/_ <span class="ascii-shadow">.</span>__/</span><span class="ascii-glyph" style="--letter: 4">/</span><span class="ascii-glyph" style="--letter: 3"><span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 4">//_/<span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 5">/</span>  <span class="ascii-glyph" style="--letter: 5">_/</span><span class="ascii-glyph" style="--letter: 6">/_ <span class="ascii-shadow">.</span>__/<span class="ascii-shadow">..</span></span>
+  <span class="ascii-glyph" style="--letter: 0">/ /_/<span class="ascii-shadow">.</span>/</span><span class="ascii-glyph" style="--letter: 1">/</span><span class="ascii-glyph" style="--letter: 0"><span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 1">/<span class="ascii-shadow">:</span>/<span class="ascii-shadow">.</span>/</span><span class="ascii-glyph" style="--letter: 2">/</span><span class="ascii-glyph" style="--letter: 1"><span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 2">/<span class="ascii-shadow">:</span>/<span class="ascii-shadow">.</span>/</span> <span class="ascii-glyph" style="--letter: 3">/<span class="ascii-shadow">:</span>/</span>  <span class="ascii-glyph" style="--letter: 4">/</span><span class="ascii-glyph" style="--letter: 3"><span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 4">,&lt; <span class="ascii-shadow">::.</span></span><span class="ascii-glyph" style="--letter: 5">/ /</span>  <span class="ascii-glyph" style="--letter: 5"><span class="ascii-shadow">.</span></span><span class="ascii-glyph" style="--letter: 6">/<span class="ascii-shadow">:</span>/</span>  <span class="ascii-glyph" style="--letter: 6"><span class="ascii-shadow">..:</span></span>
+ <span class="ascii-glyph" style="--letter: 0">/ _, _/</span><span class="ascii-glyph" style="--letter: 1">/ /_/<span class="ascii-shadow">:</span>/</span><span class="ascii-glyph" style="--letter: 2">/ /_/<span class="ascii-shadow">:</span>/<span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 3">/</span><span class="ascii-glyph" style="--letter: 2"><span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 3">/<span class="ascii-shadow">:</span></span> <span class="ascii-glyph" style="--letter: 4">/ /| |<span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 5">_/ /<span class="ascii-shadow">:</span> <span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 6">/ /<span class="ascii-shadow">:</span> <span class="ascii-shadow">:</span></span>
+<span class="ascii-glyph" style="--letter: 0">/_/<span class="ascii-shadow">:</span>|_|</span> <span class="ascii-glyph" style="--letter: 1">\____/<span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 2">\____/<span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 3">/_/<span class="ascii-shadow">:</span></span> <span class="ascii-glyph" style="--letter: 4">/_/<span class="ascii-shadow">:</span>|_|</span><span class="ascii-glyph" style="--letter: 5">/___/ <span class="ascii-shadow">:</span></span><span class="ascii-glyph" style="--letter: 6">/_/<span class="ascii-shadow">:</span> <span class="ascii-shadow">:</span></span>
+  <span class="ascii-glyph" style="--letter: 0"><span class="ascii-shadow">:.:</span> <span class="ascii-shadow">:.:</span></span> <span class="ascii-glyph" style="--letter: 1"><span class="ascii-shadow">:....:</span></span> <span class="ascii-glyph" style="--letter: 2"><span class="ascii-shadow">:....:</span></span> <span class="ascii-glyph" style="--letter: 3"><span class="ascii-shadow">:.:</span></span>  <span class="ascii-glyph" style="--letter: 4"><span class="ascii-shadow">:.:</span> <span class="ascii-shadow">:.:</span></span><span class="ascii-glyph" style="--letter: 5"><span class="ascii-shadow">:...:</span></span>  <span class="ascii-glyph" style="--letter: 6"><span class="ascii-shadow">:.:</span></span></pre>
+        <p class="masthead-name" aria-hidden="true">Researchers</p>
+      </div>
+
+      <div class="masthead-info">
+        <p>An independent research community for Cyber Security, Linux and Windows internals, rootkits, malwares, reverse engineering, and digital forensics.</p>
+        <dl class="community">
+          <div>
+            <dt>Discord</dt>
+            <dd><a href="https://discord.gg/66N5ZQppU7">Join the server</a></dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="paper-index" aria-labelledby="papers-title">
+      <h2 id="papers-title">Papers</h2>
+      <ul class="catalog">
+        <li>
+          <a href="papers/blinding-tetragon/index.html">Blinding Tetragon with Cgroup Freeze</a>
+          <p>Exploiting cgroup v2 freeze to blind Tetragon's userspace daemon, rendering its eBPF telemetry pipeline useless despite LSM self-protection.</p>
+        </li>
+      </ul>
+      <p class="submission-note"><span aria-hidden="true">[!]</span> Want to submit a paper? Contact Matheuz Security in the <a href="https://discord.gg/66N5ZQppU7">Rootkit Researchers Discord</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <a href="https://github.com/RootkitResearch">GitHub</a>
+  </footer>
+</body>
+</html>
