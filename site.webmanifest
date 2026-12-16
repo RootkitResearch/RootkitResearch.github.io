@@ -1,0 +1,22 @@
+{
+  "name": "Rootkit Researchers",
+  "short_name": "Rootkit",
+  "description": "Independent research community for Cyber Security, Linux and Windows internals, rootkits, malware, reverse engineering, and digital forensics.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "browser",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
