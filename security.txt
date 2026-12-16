@@ -1,0 +1,16 @@
+# Rootkit Researchers
+#
+# If you find a security issue, we appreciate private reports following responsible
+# disclosure. We prefer reports through our Discord server; the current invite link
+# is always on the homepage (https://rootkit.zone). You can also reach us by email
+# at contact@rootkit.zone.
+#
+# We do not offer monetary rewards at the moment, but we can find a way to
+# permanently credit anyone who reports vulnerabilities responsibly here.
+
+Contact: https://rootkit.zone/
+Contact: mailto:contact@rootkit.zone
+Expires: 2027-12-15T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://rootkit.zone/.well-known/security.txt
+Canonical: https://rootkit.zone/security.txt
