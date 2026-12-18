@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#000000">
+  <meta name="description" content="A reverse-engineering deep dive into Work-On-Behalf (WOB), an undocumented Windows 11 26H1 kernel mechanism. Covering how NtManageWobTicket works, how WOB tickets are encoded and resolved, and how the mechanism ties into thread scheduling, BAM QoS, and resource accounting.">
+  <meta property="og:title" content="Work-On-Behalf: Reverse Engineering an Undocumented Windows Kernel Mechanism">
+  <meta property="og:description" content="A reverse-engineering deep dive into Work-On-Behalf (WOB), an undocumented Windows 11 26H1 kernel mechanism. Covering how NtManageWobTicket works, how WOB tickets are encoded and resolved, and how the mechanism ties into thread scheduling, BAM QoS, and resource accounting.">
+  <meta property="og:image" content="https://rootkit.zone/papers/work-on-behalf/img/preview.png">
+  <meta property="og:url" content="https://rootkit.zone/papers/work-on-behalf/">
+  <meta property="og:type" content="article">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Work-On-Behalf: Reverse Engineering an Undocumented Windows Kernel Mechanism">
+  <meta name="twitter:image" content="https://rootkit.zone/papers/work-on-behalf/img/preview.png">
+  <title>Work-On-Behalf: Reverse Engineering an Undocumented Windows Kernel Mechanism | Rootkit Researchers</title>
+  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="stylesheet" href="/assets/site.css">
+  <style>
+    .paper-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .3rem 1.5rem;
+      padding: .6rem 0;
+      border-bottom: 1px dashed var(--rule);
+      color: var(--muted);
+    }
+    .paper-body {
+      max-width: 72ch;
+      padding-top: 1.5rem;
+      font-size: 1.05rem;
+      line-height: 1.7;
+    }
+    .paper-body h2 {
+      margin-top: 2.5rem;
+      margin-bottom: .6rem;
+      font-size: 1.35rem;
+      color: var(--accent);
+    }
+    .paper-body h3 {
+      margin-top: 1.8rem;
+      margin-bottom: .4rem;
+      font-size: 1.1rem;
+      font-weight: 400;
+      color: var(--ink);
+    }
+    .paper-body p { margin-top: .7rem; color: var(--ink); }
+    .paper-body p + p { margin-top: .7rem; }
+    .paper-body ul, .paper-body ol {
+      margin-top: .5rem;
+      padding-left: 1.5rem;
+      color: var(--ink);
+    }
+    .paper-body li { margin-top: .3rem; }
+    .paper-body pre,
+    .paper-body pre.diagram {
+      margin-top: .8rem;
+      padding: 1rem 0;
+      background: transparent;
+      border: none !important;
+      border-left: none !important;
+      overflow-x: hidden;
+      font-size: .875rem;
+      line-height: 1.55;
+    }
+    .paper-body code {
+      background: #0d0d0d;
+      padding: .1em .35em;
+      font-size: .9em;
+    }
+    .paper-body pre code {
+      background: none;
+      padding: 0;
+      font-size: inherit;
+    }
+    .paper-body img {
+      display: block;
+      max-width: 100%;
+      margin: 1rem 0;
+      border: 1px solid var(--rule);
+    }
+    .paper-body .img-caption {
+      margin-top: -.4rem;
+      margin-bottom: 1rem;
+      font-size: .85rem;
+      color: var(--muted);
+    }
+    .paper-body blockquote {
+      margin: 1rem 0;
+      padding: .6rem 1rem;
+      border-left: 3px solid var(--muted);
+      color: var(--muted);
+    }
+    .back-link {
+      display: inline-block;
+      margin-bottom: 1rem;
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .back-link:hover { color: var(--accent); }
+  </style>
+</head>
+<body class="wrap">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <a class="wordmark" href="/"><span aria-hidden="true">[rr]</span> Rootkit Researchers</a>
+    <nav aria-label="Main navigation">
+      <a href="/" aria-current="page">Papers</a>
+      <a href="/resources/">Resources</a>
+      <a href="/staffers/">Staffers</a>
+      <a href="/partners/">Partners</a>
+      <a href="/about/">About</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <a class="back-link" href="/">&lt;- back to papers</a>
+    <h1>Work-On-Behalf: Reverse Engineering an Undocumented Windows Kernel Mechanism</h1>
+    <div class="paper-meta">
+      <span>0xAut0</span>
+      <span>2026-12-18</span>
+      <span>Windows Internals / Reverse Engineering / Undocumented Windows APIs / Thread Management / Kernel Scheduling / Quality of Service (QoS) / Resource Accounting / WinDbg / Windows 11</span>
+    </div>
+
+    <article class="paper-body">
+
+      <h2>0x00. Background</h2>
+
+      <p>In this blog, I will be investigating a largely undocumented Windows kernel mechanism known as Work-On-Behalf (WOB), with a particular focus on its associated native API, NtManageWobTicket (which will be our "entry point"). This system call was identified in Windows 11 26H1, as shown in the version comparison available here <a href="https://github.com/ergrelet/windiff/blob/master/docs/windows11-base-version-diffs/05-25H2-to-26H1.md">ergrelet/windiff</a>. Although its existence has been documented, little public information is available regarding its parameters, internal implementation, or the underlying WOB mechanism. Throughout this research, we will reverse engineer the relevant Windows kernel routines to understand how WOB tickets are constructed, resolved, and consumed, as well as how Work-On-Behalf relationships interact with thread scheduling, Quality of Service (QoS), and resource accounting within the Windows kernel.</p>
+
+      <p>The API "<code>NtManageWobTicket</code>" resides in ntdll.dll, with a syscall that leads to ntoskrnl.exe.</p>
+
+      <p>The targeted Windows build:</p>
+
+      <img src="img/1-wob.png" alt="Targeted Windows build version information">
+
+      <h3>WOB from a High level perspective</h3>
+
+      <p>Work-On-Behalf (WOB) is an internal Windows kernel mechanism that allows a thread to perform work on behalf of another thread while taking aspects of the originating thread's execution context into consideration. In a modern operating system, operations are frequently delegated across threads, processes, system services, and asynchronous workers, meaning that the thread performing an operation is not necessarily the thread that originally requested it. WOB provides a mechanism for representing this relationship, allowing Windows to associate delegated work with the originating thread and account for its scheduling requirements. Based on the findings presented in this research, the mechanism interacts with several kernel subsystems, including thread scheduling, priority management, Quality of Service (QoS), object reference management, and resource accounting. Although some internal routines refer to this association as container impersonation, it should not be confused with conventional Windows access-token impersonation. At a high level, WOB enables the operating system to maintain execution-related context across delegated workloads, rather than treating every participating thread as an entirely independent execution entity. Despite its presence within the Windows kernel, the mechanism and its associated native interfaces remain largely undocumented, making their internal implementation an interesting subject for reverse-engineering research.</p>
+
+      <p>Let's start by reversing and gather as much information as we can from reversing both files.</p>
+
+      <h2>0x01. Hunting for <code>NtManageWobTicket</code></h2>
+
+      <p>If we find the ntdll.dll file in the latest version or 26H1, we will find the following API named <code>ZwManageWobTicket</code> as shown below:</p>
+
+      <img src="img/2-wob.png" alt="ZwManageWobTicket found in ntdll.dll exports">
+
+      <p>If we look closely, we see that we have a <code>mov</code> instruction that moves 0x11C to eax, which indicates a syscall that transitions to ntoskrnl.exe:</p>
+
+      <img src="img/3-wob.png" alt="Disassembly showing mov eax, 11Ch before the syscall">
+
+      <p>If we recall correctly, anything in between 0x0000 to 0x0FFF and gets moved to eax is going to go to ntoskrnl.exe later. So we will need to pull up ntoskrnl and inspect the function starting with <code>Nt</code>, being <code>NtManageWobTicket</code>:</p>
+
+      <img src="img/4-wob.png" alt="NtManageWobTicket in ntoskrnl.exe">
+
+      <p>If we decompile, we will see that the API takes 4 arguments above, and then the rest of the assembly decompiled:</p>
+
+      <img src="img/5-wob.png" alt="Decompiled NtManageWobTicket">
+
+      <p>We will end up with the following format:</p>
+
+<pre><code>__int64 __fastcall NtManageWobTicket(
+	int a1, 
+	void *a2, 
+	unsigned int a3, 
+	_DWORD *a4
+);</code></pre>
+
+      <p>Reading the decompiled code, we will see that a1 (the first int argument) is being checked with 0:</p>
+
+      <img src="img/6-wob.png" alt="Check of a1 against zero">
+
+      <p>Assuming it doesn't equal zero, we another condition that compares it with one. If a1 is equal to 1, we see that It calls <code>PspQueryWobTicketPriority</code> (More on that on the next chapter), which is another completely undocumented API.</p>
+
+      <p>It takes 4 parameters, a2 (the second parameter passed into <code>NtManageWobTicket</code>), The PreviousMode of the current thread, a3 (the third parameter passed into the <code>NtManageWobTicket</code>), and finally, a4, which is defined above as <code>v9[0] = 0</code>. Shown below:</p>
+
+      <img src="img/7-wob.png" alt="Call to PspQueryWobTicketPriority">
+
+      <p>If a1 doesn't equal 0 or 1, It returns a status code into <code>WobTicketPriority</code>, <code>0xC0000003</code>, which basically means <code>STATUS_INVALID_INFO_CLASS</code>.</p>
+
+      <img src="img/8-wob.png" alt="Return of STATUS_INVALID_INFO_CLASS">
+
+      <p><b>Note: <code>Psp</code> prefix stands for the Process Structure subsystem (<code>Ps</code>).</b></p>
+
+      <p>Now, if a1 originally was equal to zero, it will call <code>PspQueryWobTicketQos</code> with the same exact parameters of the <code>PspQueryWobTicketPriority</code> earlier if the original value of a1 was 1, which is another completely undocumented API.</p>
+
+      <p>From the analysis above, we can conclude one very important thing about the first argument, which is that It could only either be a one or a zero.</p>
+
+      <p>So, our new format will be the following:</p>
+
+<pre><code>__int64 __fastcall NtManageWobTicket(
+	int a1, // 1 or 0 | Operation selection  
+	void *a2, // Since it's void *, we can assume that it's a pointer that can store a memory address
+	unsigned int a3, 
+	_DWORD *a4
+);</code></pre>
+
+      <p>After the if statements conclude, I saw the next block of code which mostly contains checks:</p>
+
+      <img src="img/9-wob.png" alt="Checks following the operation selection">
+
+      <p>We first see <code>v7 = 0</code>, which was was defined above as <code>unsigned int v7; // ebx</code>.</p>
+
+      <p>Then the function continues with <code>WobTicketPriority</code>, if it's less than zero, <code>WobTicketPriority</code> is set to zero.</p>
+
+      <p>Another check is on a4, which is if it's a <code>NULL</code> value, another statement is used to check if the PreviousMode bit is not equal zero (if it's user-mode basically), if that is true, the it continues to use <code>RtlWriteULongToUser</code> found <a href="https://learn.microsoft.com/lb-lu/windows-hardware/drivers/ddi/usermode_accessors/nf-usermode_accessors-rtlwriteulongtouser">here</a> (Documented), with 2 parameters shown below (from MSDN):</p>
+
+<pre><code>VOID RtlWriteULongToUser(
+  volatile ULONG *Address,
+  ULONG          Value
+);</code></pre>
+
+      <img src="img/10-wob.png" alt="Call to RtlWriteULongToUser">
+
+      <p>This function assumes that a4 has a stored value. <code>a4</code> is passed as an address (which could be null), and then value which in our case is zero,</p>
+
+      <p>If this the Previous Mode bit is equal to zero, It will pass 0 to the value the address of a4 is pointing to. Finally, the return value will be v7, which can be either 0 or a negative value.</p>
+
+      <p>looking at our final struct, we see that we gathered a lot of information about the struct.</p>
+
+<pre><code>__int64 __fastcall NtManageWobTicket(
+	int a1, // 1 or 0 | Operation selection 
+	void *a2, // Since it's void *, we can assume that it's a pointer that can store a memory address
+	unsigned int a3, // Could be a flag. We will come back for a3 later. (size ?)
+	_DWORD *a4 // NULL or an address (It was passed as the first parameter in # RtlWriteULongToUser, which is an address)
+);</code></pre>
+
+      <p>Let's now look at <code>PspQueryWobTicketQos</code> and <code>PspQueryWobTicketPriority</code>.</p>
+
+      <h2>0x02. Debugging</h2>
+
+      <p>I started by looking into <code>Wob</code> functions shown below:</p>
+
+      <img src="img/11-wob.png" alt="Wob-related kernel functions">
+
+      <p>Our target is: <code>0xfffff806d4791500 nt!NtManageWobTicket</code></p>
+
+      <p>I created a trigger poc, in which it triggered the function <code>NtManageWobTicket</code>, which means that we can now inspect the parameters of <code>NtManageWobTicket</code>!</p>
+
+      <p><b>Note that I have passed the size of the buffer array to be 0x10, which is important for the next part:</b></p>
+
+      <img src="img/12-wob.png" alt="Debugger inspecting NtManageWobTicket parameters">
+
+      <img src="img/13-wob.png" alt="Debugger inspecting NtManageWobTicket parameters">
+
+      <p>Going back to our call to <code>PspQueryWobTicketPriority</code>, we will see that it uses the same a3 from the <code>NtManageWobTicket</code> in the <code>PspQueryWobTicketPriority</code>, so if we look at a3, which is r8, we should see that r8 will hold the 0x10 from the size of the buffer array! Hence, r8 is actually the size of the input.</p>
+
+      <img src="img/14-wob.png" alt="r8 holding the buffer size 0x10">
+
+      <p>So for our updated description of the function, we should confirm that:</p>
+
+<pre><code>long long NtManageWobTicket(
+	int a1, // 1 or 0 | Operation selection 
+	void *a2, // Address
+	unsigned int a3, // size
+	DWORD *a4 // NULL or an address (It was passed as the first parameter in # RtlWriteULongToUser, which is an address)
+);</code></pre>
+
+      <p>Or</p>
+
+<pre><code>#include &lt;stdint.h&gt;
+. . .
+int64_t NtManageWobTicket(
+	int a1, // 1 or 0 | Operation selection 
+	void *a2, // buffer address
+	unsigned int a3, // buffer size
+	_DWORD *a4 // NULL or an address
+);</code></pre>
+
+      <p>Both callees take the same shape: <code>(a2, PreviousMode, a3, a4)</code>. Debugging confirmed <code>a3</code> is the buffer size, triggering the syscall with a <code>0x10</code>-byte buffer, <code>r8</code> (the <code>a3</code> slot) showed <code>0x10</code> inside <code>PspQueryWobTicketPriority</code>.</p>
+
+      <h2>0x03. Ticket construction</h2>
+
+      <p>The ticket itself is built by <code>PsEncodeThreadWorkOnBehalfTicket</code>:</p>
+
+<pre><code>__int64 __fastcall PsEncodeThreadWorkOnBehalfTicket(__int64 a1, _DWORD *a2)
+{
+    *a2    = *(_DWORD *)(a1 + 0x510); // Cid.UniqueThread
+    a2[1]  = *(_DWORD *)(a1 + 0x4C0); // low DWORD of CreateTime
+
+    __int64 result = PspWorkOnBehalfEncodingKey;
+    *(_QWORD *)a2 ^= PspWorkOnBehalfEncodingKey;
+    return result;
+}</code></pre>
+
+      <img src="img/15-wob.png" alt="Decompiled PsEncodeThreadWorkOnBehalfTicket">
+
+      <p>So a ticket is:</p>
+
+<pre><code>Ticket = ( (uint64_t)(uint32_t)CreateTime &lt;&lt; 32 | Cid.UniqueThread ) XOR PspWorkOnBehalfEncodingKey</code></pre>
+
+      <p>Combining a thread ID with a slice of its creation time gives the resolver a way to detect identifier reuse, Windows recycles thread IDs after a thread exits, so the raw ID alone isn't a safe long-term reference. Note only the <b>lower 32 bits</b> of <code>CreateTime</code> are kept, not the full 64-bit timestamp.</p>
+
+      <p><code>PspWorkOnBehalfEncodingKey</code> is a global at a fixed <code>PAGEDATA</code> offset. Its runtime-initialized value, and how it's seeded are still open. (see <a href="#0x08">0x08</a>).</p>
+
+      <img src="img/16-wob.png" alt="WOB ticket encoding diagram">
+      <p class="img-caption">By draw.io</p>
+
+      <h2>0x04. Ticket resolution</h2>
+
+      <p><code>PspThreadFromTicket</code> reverses the encoding and resolves the ticket back to a live thread:</p>
+
+<pre><code>v35 = PspWorkOnBehalfEncodingKey ^ *a1; // line 36 in ntoskrnl
+ . . .
+if ( (v35 &amp; 0x3FC) != 0 // line 40
+    &amp;&amp; (v9 = (_QWORD *)ExpLookupHandleTableEntry(a1: PspCidTable, a2: (int)v35), v10 = v9, v9 != nullptr) )</code></pre>
+
+      <p><code>ExpLookupHandleTableEntry</code> returns a raw handle-table entry address, not the thread object itself, further synchronization and reference-acquisition logic resolves the actual object from there.</p>
+
+      <p>After lookup, the resolver runs several checks before accepting the thread:</p>
+
+      <ul>
+        <li>for Object type == <code>6</code> &mdash; Resolved entry isn't actually a thread object</li>
+        <li>Not <code>PsIdleProcess</code> &mdash; Ticket can't resolve to an idle-process thread</li>
+        <li><code>CrossThreadFlags.Terminated == 0</code> &mdash; Thread has already exited</li>
+        <li><code>PsIsProcessInSilo</code> (current server silo) &mdash; Cross-silo resolution</li>
+        <li>Creation-time match (upper DWORD) &mdash; Stale ticket whose thread ID has been reused</li>
+      </ul>
+
+      <p>Only after all of these pass does it return the thread object.</p>
+
+      <img src="img/17-wob.png" alt="Decompiled PspThreadFromTicket resolution checks">
+
+      <h2>0x05. The consumers</h2>
+
+      <p><b><code>PspQueryWobTicketPriority</code></b> resolves a ticket and returns the resolved thread's scheduling priority via <code>KeQueryPriorityThread</code>, in a 16-byte buffer, releasing the thread reference afterward.</p>
+
+      <img src="img/18-wob.png" alt="Decompiled PspQueryWobTicketPriority">
+
+      <p><b><code>PspQueryWobTicketQos</code></b> requires the first DWORD of its input to equal <code>1</code>, resolves the ticket from the second QWORD, then reads a byte at offset <code>0x204</code> of the resolved thread and uses it as an index into a global table (<code>qword_2B808</code>). Offset <code>0x204</code> on <code>_KTHREAD</code> is <code>BamQosLevel</code>:</p>
+
+<pre><code>kd&gt; dt nt!_KTHREAD BamQosLevel
+   +0x204 BamQosLevel : UChar</code></pre>
+
+      <p>The mapping table's individual value semantics are unresolved.</p>
+
+      <h2>0x06. The relationship: <code>_ETHREAD.WorkOnBehalfThread</code></h2>
+
+<pre><code>kd&gt; dt nt!_ETHREAD WorkOnBehalfThread
+   +0x650 WorkOnBehalfThread : Ptr64 Void</code></pre>
+
+      <p>A getter, <code>PsGetWorkOnBehalfThread</code>, which confirms this is a real object association:</p>
+
+      <img src="img/19-wob.png" alt="Decompiled PsGetWorkOnBehalfThread">
+
+      <p>Where <code>ObfReferenceObjectWithTag(Object, 'dltC');</code> has tag bytes: 'C','l','t','d', and result holds <code>ETHREAD+0x650</code>.</p>
+
+      <p>A current thread reading its own association gets the raw pointer with no extra reference, reading another thread's association takes the shared spinlock and conditionally acquires a reference, signaled via the output flag.</p>
+
+      <h2>0x07. Establishing the relationship</h2>
+
+      <p>The actual setter is reached through NtSetInformationThread, under ThreadInformationClass == 44 (ThreadWorkOnBehalfTicket). This value is named in System Informer's phnt headers, but not in Microsoft's own documentation, and its documented input type (ALPC_WORK_ON_BEHALF_TICKET, a plain {ThreadId, ThreadCreationTimeLow} pair) does not match current kernel behavior: live reversing shows the input is treated as an opaque, <code>PspWorkOnBehalfEncodingKey</code>-encoded value, resolved through the same <code>PspThreadFromTicket</code> path used elsewhere, not a raw struct a caller can construct from known fields.</p>
+
+      <img src="img/20-wob.png" alt="ThreadWorkOnBehalfTicket setter path">
+
+      <p>In IDA:</p>
+
+      <img src="img/21-wob.png" alt="IDA view of the ThreadWorkOnBehalfTicket setter">
+
+      <p>This single call site does double duty:</p>
+
+      <p>The ticket resolves successfully when <code>PspUpdateContainerImpersonation(CurrentThread, ResolvedThread)</code> establishes the relationship, and If ticket is <code>0</code>, the resolver call is skipped entirely, so <code>PspUpdateContainerImpersonation(CurrentThread, nullptr)</code> explicitly clears it.</p>
+
+      <p>A thread can only set or clear <b>its own</b> <code>WorkOnBehalfThread</code>, the handle must be the <code>NtCurrentThread()</code> pseudo-handle. No privilege check gates this branch (compared to <code>ThreadBreakOnTermination</code>, which explicitly checks <code>SeDebugPrivilege</code>).</p>
+
+      <h3><code>PspUpdateContainerImpersonation</code></h3>
+
+      <p><code>PspUpdateContainerImpersonation</code> gets called in <code>PsImpersonateContainerOfThread</code>, and takes 2 parameters.</p>
+
+<pre><code> PspUpdateContainerImpersonation(
+	 (ULONG_PTR)KeGetCurrentThread(), // returns the address of the current thread 
+	 PVOID Object // 8 byte address or NULL
+);</code></pre>
+
+      <img src="img/22-wob.png" alt="Decompiled PspUpdateContainerImpersonation">
+
+      <p>Looking at the decompiled code of <code>PspUpdateContainerImpersonation</code>, we can see that the function does more than just establish a relationship between two threads.</p>
+
+      <p>The function starts by reading a QWORD from the first argument:</p>
+
+<pre><code>v2 = *(_QWORD *)(BugCheckParameter1 + 1616);</code></pre>
+
+      <p>Converting 1616 to hexadecimal gives us <code>0x650</code>. If we recall the <code>_ETHREAD</code> structure that we looked at earlier in WinDbg, we will find the following field:</p>
+
+<pre><code>kd&gt; dt nt!_ETHREAD WorkOnBehalfThread
+   +0x650 WorkOnBehalfThread : Ptr64 Void</code></pre>
+
+      <p>Hence, we can conclude that <code>v2</code> holds the pointer to the previously associated WOB thread, if one exists.</p>
+
+      <p>Going further into the function, we see a call to <code>ObfReferenceObjectWithTag</code>:</p>
+
+<pre><code>ObfReferenceObjectWithTag(Object, Tag: 0x746E6F43u);</code></pre>
+
+      <p>The function acquires a reference to the supplied object using the tag <code>0x746E6F43</code>. This tells us that the WOB relationship is not simply an unmanaged pointer between two threads, but rather an association that participates in the Windows kernel's object reference-management mechanism.</p>
+
+      <p>Now, one of the most interesting parts of this function is the following:</p>
+
+<pre><code>KeAdjustWobPriority(BugCheckParameter1);
+
+KeApplyWobBamQos(
+    a1: KeGetCurrentPrcb(),
+    a2: BugCheckParameter1,
+    a3: Object
+);</code></pre>
+
+      <p>We see two internal kernel routines being called, <code>KeAdjustWobPriority</code> and <code>KeApplyWobBamQos</code>.</p>
+
+      <p>If we recall the <code>_KTHREAD</code> structure from earlier, we identified two relevant fields named <code>WobPriority</code> and <code>BamQosLevel</code>.</p>
+
+<pre><code>kd&gt; dt nt!_KTHREAD WobPriority
+   +0x31b WobPriority : Char
+
+kd&gt; dt nt!_KTHREAD BamQosLevel
+   +0x204 BamQosLevel : UChar</code></pre>
+
+      <p>This gives us a better understanding of the purpose of WOB itself. Establishing a WOB relationship is not limited to associating one thread with another, but also involves adjusting scheduling characteristics and Quality of Service (QoS).</p>
+
+      <p>The exact scheduling policies implemented by these two routines are outside the scope of this research.</p>
+
+      <p>Going further down the function, we also come across a call to:</p>
+
+<pre><code>KeSetThreadChargeOnlySchedulingGroup(...)</code></pre>
+
+      <p>This indicates that WOB also interacts with scheduling-group resource accounting. In other words, the mechanism is concerned not only with how delegated work is scheduled, but also with how its execution is accounted for by the operating system.</p>
+
+      <p>Finally, towards the end of the function, we see the following call:</p>
+
+<pre><code>EtwTraceThreadWorkOnBehalfUpdate(a1: v2, a2: Object);</code></pre>
+
+      <p>This is another interesting observation, as it indicates that Windows records changes to Work-On-Behalf relationships through Event Tracing for Windows (ETW).</p>
+
+      <p>If we recall correctly, <code>v2</code> holds the previous WOB association, whereas <code>Object</code> represents the newly supplied object.</p>
+
+      <p>The remaining part of the function mainly deals with releasing the previous object's reference and handling internal object lifetime management.</p>
+
+      <p>From the analysis above, we can conclude that WOB is more than a mechanism for identifying another thread. It allows Windows to associate delegated work with another thread's execution context while interacting with thread scheduling, BAM QoS, resource accounting and object lifetime management.</p>
+
+      <p>It is also important to distinguish what Windows refers to here as container impersonation from conventional access-token impersonation, as the behavior observed throughout this function primarily concerns scheduling and resource attribution.</p>
+
+      <p>From the analysis above, we can conclude that establishing a WOB relationship involves more than simply maintaining a pointer to another thread. The mechanism interacts with thread scheduling, BAM QoS, scheduling-group resource accounting, object lifetime management, and ETW instrumentation. This gives us a clearer understanding of the purpose of WOB within the Windows kernel. It is also important to distinguish what Windows refers to here as container impersonation from conventional access-token impersonation, as the behavior observed throughout this function primarily concerns scheduling and resource attribution.</p>
+
+      <h3><code>PspRevertContainerImpersonation</code></h3>
+
+      <p>Called unconditionally from <code>PspExitThread</code> during thread exit. Mirrors the setter: reads <code>+0x650</code>, undoes the inherited priority (<code>KiComputeThreadPriority</code>/<code>KiSetPriorityThread</code>), writes <code>0</code> back to <code>+0x650</code>, fires the same <code>ThreadWorkOnBehalfUpdate</code> ETW event (this time with the <i>target</i> thread's <code>Cid.UniqueThread</code>, read from offset <code>0x510</code> of the old association), and releases the reference.</p>
+
+      <img src="img/23-wob.png" alt="Decompiled PspRevertContainerImpersonation">
+
+      <h2 id="0x08">0x08. Full lifecycle diagram</h2>
+
+      <p>The conclusion of the researched life cycle is shown below:</p>
+
+      <img src="img/24-wob.png" alt="Full Work-On-Behalf lifecycle diagram">
+
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <a href="/go/github/">GitHub</a>
+    <a href="/go/discord/">Discord</a>
+    <a href="/go/telegram/">Telegram</a>
+  </footer>
+</body>
+</html>
